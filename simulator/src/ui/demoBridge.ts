@@ -11,7 +11,7 @@ class DemoError extends Error{
  constructor(message:string,readonly status:number){super(message);}
 }
 async function endpoint<T>(path:string,body:object):Promise<T>{
- const response=await fetch('/api/demo/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(7000)});
+ const response=await fetch('/api/demo/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
  const result=await response.json().catch(()=>null);
  if(!response.ok||!result)throw new DemoError(result?.error??'Integração demonstrativa indisponível.',response.status);
  return result as T;
@@ -49,11 +49,15 @@ export async function finishRecord(onResult:(message:string)=>void){
  const body=linked?{id:operation.id,sessionId:operation.sessionId}:{id:operation.id};
  const action=linked?'fair-complete':'complete';
  try{
-  const complete=()=>endpoint<{weight?:number;points?:number}>(action,body);
+  const complete=()=>endpoint<{weight?:number;points?:number;scope?:'online'}>(action,body);
   const result=await complete().catch(async error=>{
    if(error instanceof DemoError&&error.status<500)throw error;
    return complete();
   });
+  if(result.scope==='online'){
+   report('Simulação online registrada · +'+result.points+' pontos simulados');
+   return;
+  }
   report(linked?'Depósito de feira registrado · +'+result.points+' pontos demonstrativos':'Demonstração registrada · 0 pontos reais');
- }catch(error){report(error instanceof DemoError?error.message:'Não foi possível confirmar o registro do ciclo. Consulte o histórico.');}
+ }catch(error){report(error instanceof DemoError?error.message:'Não foi possível confirmar o registro do ciclo. Confira com a equipe.');}
 }

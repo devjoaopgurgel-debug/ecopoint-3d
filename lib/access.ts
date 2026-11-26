@@ -4,8 +4,7 @@ export function access(request:Request):Response|null{
  let members:Record<string,string>;
  try {
   members=JSON.parse(process.env.ECOPOINT_3D_MEMBERS??'{}');
-  const values=Object.values(members);
-  if(Object.keys(members).length!==1||values.some(v=>typeof v!=='string'||v.length<12||v.length>128)||new Set(values).size!==1)throw Error();
+  if(!members||Object.keys(members).length!==1||typeof members.ecopoint!=='string'||members.ecopoint.length<12||members.ecopoint.length>128)throw Error();
  }catch{return new Response('Ambiente privado indisponível.',{status:503,headers:privateHeaders});}
  const authorization=request.headers.get('authorization');
  if(authorization?.startsWith('Basic ')&&authorization.length<512){
