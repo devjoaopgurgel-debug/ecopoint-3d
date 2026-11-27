@@ -102,6 +102,15 @@ describe('contrato do gateway',()=>{
   expect(api.mock.calls[2][1].body).toBe(api.mock.calls[3][1].body);
   expect(report).toHaveBeenCalledWith('Simulação online registrada · +3 pontos simulados');
  });
+ it('apresenta a pontuação unitária do papel no singular',async()=>{
+  const api=vi.fn().mockResolvedValueOnce(Response.json({id:'ciclo',weight:15,points:1}))
+   .mockResolvedValueOnce(Response.json({scope:'online',points:1}));
+  vi.stubGlobal('fetch',api);
+  await startRecord('Papel',{sessionId:'sessao',firstName:'Conta',expiresAt:'data'});
+  const report=vi.fn();
+  await finishRecord(report);
+  expect(report).toHaveBeenCalledWith('Simulação online registrada · +1 ponto simulado');
+ });
  it('cancela antes de concluir e não envia confirmação repetida',async()=>{
   const api=vi.fn().mockResolvedValueOnce(Response.json({id:'ciclo',weight:24,points:4}))
    .mockResolvedValueOnce(Response.json({state:'cancelled'}));

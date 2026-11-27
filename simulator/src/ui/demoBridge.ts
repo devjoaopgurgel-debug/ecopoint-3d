@@ -58,10 +58,12 @@ export async function finishRecord(onResult:(message:string)=>void){
  try{
   const complete=()=>endpoint<{weight?:number;points?:number;scope?:'online'}>(action,body);
   const result=await retry(complete);
+  const points=typeof result.points==='number'?result.points:operation.points;
+  const unit=points===1?'ponto':'pontos';
   if(result.scope==='online'){
-   report('Simulação online registrada · +'+result.points+' pontos simulados');
+   report('Simulação online registrada · +'+points+' '+unit+(points===1?' simulado':' simulados'));
    return;
   }
-  report(linked?'Depósito de feira registrado · +'+result.points+' pontos demonstrativos':'Demonstração registrada · 0 pontos reais');
+  report(linked?'Depósito de feira registrado · +'+points+' '+unit+(points===1?' demonstrativo':' demonstrativos'):'Demonstração registrada · 0 pontos reais');
  }catch(error){report(error instanceof DemoError?error.message:'Não foi possível confirmar o registro do ciclo. Confira com a equipe.');}
 }
