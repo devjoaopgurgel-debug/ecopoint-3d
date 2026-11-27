@@ -1,9 +1,8 @@
-import type {Material} from '../machine/Display';
+import {bins,type Material} from '../simulation/engineering';
 const materialCode={Plástico:'PET',Metal:'METAL',Papel:'PAPEL'} as const;
 export type Quote={weight:number;points:number};
 export type Identity={sessionId:string;firstName:string;expiresAt:string};
 type Operation=Quote&{id:string;sessionId?:string};
-const offlineWeights={Plástico:38,Metal:24,Papel:15} as const;
 let active:Operation|null=null;
 let generation=0;
 
@@ -16,21 +15,29 @@ async function endpoint<T>(path:string,body:object):Promise<T>{
  if(!response.ok||!result)throw new DemoError(result?.error??'Integração demonstrativa indisponível.',response.status);
  return result as T;
 }
+async function retry<T>(perform:()=>Promise<T>,stillRelevant=()=>true):Promise<T>{
+ try{return await perform();}
+ catch(error){
+  if(!stillRelevant()||(error instanceof DemoError&&error.status<500))throw error;
+  return perform();
+ }
+}
 export const identifyAccount=(code:string)=>endpoint<Identity>('fair-identify',{code:code.trim()});
 
 export async function startRecord(material:Material,identity:Identity|null):Promise<Quote|null>{
  const current=++generation;
  const request={material:materialCode[material],requestId:crypto.randomUUID()};
+ const relevant=()=>current===generation;
  try{
   const operation=identity
-   ?{...await endpoint<Operation>('fair-start',{...request,sessionId:identity.sessionId}),sessionId:identity.sessionId}
-   :await endpoint<{id:string;simulated_grams:number;simulated_points:number}>('start',request).then(result=>({id:result.id,weight:result.simulated_grams,points:result.simulated_points}));
+   ?{...await retry(()=>endpoint<Operation>('fair-start',{...request,sessionId:identity.sessionId}),relevant),sessionId:identity.sessionId}
+   :await retry(()=>endpoint<{id:string;simulated_grams:number;simulated_points:number}>('start',request),relevant).then(result=>({id:result.id,weight:result.simulated_grams,points:result.simulated_points}));
   if(current!==generation){await cancel(operation);return null;}
   active=operation;return operation;
  }catch(error){
   if(current!==generation)return null;
   if(identity)throw error;
-  return {weight:offlineWeights[material],points:0};
+  return {weight:bins[material].grams,points:0};
  }
 }
 async function cancel(operation:Operation){
@@ -50,10 +57,7 @@ export async function finishRecord(onResult:(message:string)=>void){
  const action=linked?'fair-complete':'complete';
  try{
   const complete=()=>endpoint<{weight?:number;points?:number;scope?:'online'}>(action,body);
-  const result=await complete().catch(async error=>{
-   if(error instanceof DemoError&&error.status<500)throw error;
-   return complete();
-  });
+  const result=await retry(complete);
   if(result.scope==='online'){
    report('Simulação online registrada · +'+result.points+' pontos simulados');
    return;

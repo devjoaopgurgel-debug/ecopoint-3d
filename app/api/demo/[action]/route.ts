@@ -19,7 +19,7 @@ async function forward(req:Request,params:Promise<{action:string}>){
    const host=req.headers.get('host');
    const scheme=process.env.NODE_ENV==='production'?'https:':requestURL.protocol;
    const sameOrigin=!origin||origin===requestURL.origin||(host&&origin===scheme+'//'+host);
-   if(!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')||
+   if(req.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json'||
      req.headers.get('sec-fetch-site')==='cross-site'||!sameOrigin)
     return new Response(null,{status:403,headers:privateHeaders});
    if(Number(req.headers.get('content-length'))>1024)return new Response(null,{status:413,headers:privateHeaders});
