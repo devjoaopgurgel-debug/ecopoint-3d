@@ -102,3 +102,7 @@ button.emergency:hover{background:#ffe1e0}
  .cycle-hud div{flex:1 0 100%}
  .cycle-hud button{padding:0 .4rem;font-size:.72rem}
 }
+
+.connection{position:absolute;top:.5rem;left:.5rem;display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;max-width:calc(100% - 1rem);padding:.36rem .65rem;color:#203d30;background:#ffffffed;border:1px solid #cdd8d1;border-radius:8px;font-size:.78rem}
+.connection button{min-height:30px}
+@media(max-width:650px){.resources{top:2.8rem}.connection{font-size:.72rem}}

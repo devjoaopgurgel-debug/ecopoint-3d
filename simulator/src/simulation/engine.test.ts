@@ -1,7 +1,7 @@
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {advance,begin,canRecord,freeze,initialDemo,makePlan,steps,tick,type Phase} from './engine';
 import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,faults,interlock,materials,occupancy,sampleFor,scenarios,storeItem,type Scenario} from './engineering';
-import {abandonRecord,finishRecord,identifyAccount,startRecord} from '../ui/demoBridge';
+import {abandonRecord,finishRecord,identifyAccount,startRecord,recoverRecord,hasPending} from '../ui/demoBridge';
 
 afterEach(()=>vi.unstubAllGlobals());
 const standard=(material:typeof materials[number],teaching=false)=>{
@@ -79,6 +79,10 @@ describe('fluxo de reciclagem e intertravamentos',()=>{
 });
 
 describe('contrato do gateway',()=>{
+ beforeEach(()=>{
+  const items=new Map<string,string>();
+  vi.stubGlobal('sessionStorage',{getItem:(k:string)=>items.get(k)??null,setItem:(k:string,v:string)=>items.set(k,v),removeItem:(k:string)=>items.delete(k)});
+ });
  it('consulta a conta no gateway privado e rejeita um QR desconhecido',async()=>{
   const api=vi.fn().mockResolvedValueOnce(Response.json({firstName:'Pessoa',sessionId:'sessao',expiresAt:'data'}))
    .mockResolvedValueOnce(Response.json({error:'Código desconhecido.'},{status:404}));
@@ -89,37 +93,37 @@ describe('contrato do gateway',()=>{
   expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({code});
   await expect(identifyAccount('QR qualquer')).rejects.toThrow('Código desconhecido.');
  });
- it('repete início e confirmação com os mesmos identificadores após falha transitória',async()=>{
-  const api=vi.fn().mockRejectedValueOnce(new Error('rede'))
-   .mockResolvedValueOnce(Response.json({id:'ciclo',weight:38,points:3}))
-   .mockRejectedValueOnce(new Error('resposta perdida'))
-   .mockResolvedValueOnce(Response.json({scope:'online',points:3}));
+ const account={sessionId:'sessao',firstName:'Conta',expiresAt:'data'};
+ const receipt=(state:string,points=3)=>Response.json({id:'ciclo',weight:38,points,state,scope:'online',realCredits:0});
+ it('concilia início perdido com a mesma chave e cancela a animação interrompida',async()=>{
+  const api=vi.fn().mockRejectedValueOnce(new Error('rede')).mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(receipt('cancelled'));
   vi.stubGlobal('fetch',api);
-  await startRecord('Plástico',{sessionId:'sessao',firstName:'Conta',expiresAt:'data'});
-  const report=vi.fn();
-  await finishRecord(report);
+  await expect(startRecord('Plástico',account)).rejects.toThrow('Sem resposta');
+  await expect(startRecord('Metal',account)).rejects.toThrow('ciclo anterior');
+  await expect(recoverRecord()).resolves.toContain('Cancelamento confirmado');
   expect(api.mock.calls[0][1].body).toBe(api.mock.calls[1][1].body);
-  expect(api.mock.calls[2][1].body).toBe(api.mock.calls[3][1].body);
-  expect(report).toHaveBeenCalledWith('Simulação online registrada · +3 pontos simulados');
+  expect(hasPending()).toBe(false);
  });
- it('apresenta a pontuação unitária do papel no singular',async()=>{
-  const api=vi.fn().mockResolvedValueOnce(Response.json({id:'ciclo',weight:15,points:1}))
-   .mockResolvedValueOnce(Response.json({scope:'online',points:1}));
+ it('mantém a chegada pendente após perda de resposta e reenvia a mesma conclusão',async()=>{
+  const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockRejectedValueOnce(new Error('rede')).mockResolvedValueOnce(receipt('completed',1));
   vi.stubGlobal('fetch',api);
-  await startRecord('Papel',{sessionId:'sessao',firstName:'Conta',expiresAt:'data'});
-  const report=vi.fn();
-  await finishRecord(report);
-  expect(report).toHaveBeenCalledWith('Simulação online registrada · +1 ponto simulado');
+  await startRecord('Papel',account);
+  await expect(finishRecord()).rejects.toThrow('Sem resposta');
+  expect(hasPending()).toBe(true);
+  await expect(recoverRecord()).resolves.toBe('Simulação online registrada · +1 ponto simulado');
+  expect(api.mock.calls[1][1].body).toBe(api.mock.calls[2][1].body);
+  expect(hasPending()).toBe(false);
  });
- it('cancela antes de concluir e não envia confirmação repetida',async()=>{
-  const api=vi.fn().mockResolvedValueOnce(Response.json({id:'ciclo',weight:24,points:4}))
-   .mockResolvedValueOnce(Response.json({state:'cancelled'}));
-  vi.stubGlobal('fetch',api);
-  await startRecord('Metal',{sessionId:'sessao',firstName:'Conta',expiresAt:'data'});
-  await abandonRecord();
-  const report=vi.fn();
-  await finishRecord(report);
+ it('cancela sem chamar a conclusão e exige confirmação de estado do servidor',async()=>{
+  const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(receipt('cancelled'));
+  vi.stubGlobal('fetch',api);await startRecord('Metal',account);
+  await expect(abandonRecord()).resolves.toContain('sem pontuação');
+  expect(()=>finishRecord()).toThrow();
   expect(api.mock.calls.map(call=>call[0])).toEqual(['/api/demo/fair-start','/api/demo/fair-cancel']);
-  expect(report).toHaveBeenCalledWith(expect.stringContaining('sem registro ou crédito'));
+ });
+ it('consulta o resultado final quando a identificação expirou após o envio',async()=>{
+  const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(Response.json({error:'Identificação expirada.'},{status:403})).mockResolvedValueOnce(receipt('completed'));
+  vi.stubGlobal('fetch',api);await startRecord('Plástico',account);
+  await expect(finishRecord()).resolves.toContain('+3 pontos simulados');
  });
 });

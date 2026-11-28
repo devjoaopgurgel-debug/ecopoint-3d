@@ -15,7 +15,7 @@ export default function Scanner({onFound,onClose}:Props){
     live.srcObject=stream;
     await live.play();
     frame=requestAnimationFrame(scan);
-   }catch(e){if(active)setError(e instanceof Error?e.message:'Não foi possível abrir a câmera.');}
+   }catch(e){if(active)setError(e instanceof DOMException&&e.name==='NotAllowedError'?'Permita o uso da câmera no navegador ou informe o código pessoal.':'Câmera indisponível. Feche o leitor e informe o código pessoal.');}
   }
   function scan(now:number){
    const v=video.current,c=canvas.current;

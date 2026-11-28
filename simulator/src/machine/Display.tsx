@@ -19,7 +19,7 @@ export default function Display(p:Props){
   if(p.demo.running||p.demo.stopped||p.blocked)return [];
   if(p.screen==='inicio')return [{label:'INICIAR',act:()=>p.setScreen('identificacao')}];
   if(p.screen==='identificacao')return [
-   {label:'LER QR CODE',act:p.onScan},{label:'CÓDIGO MANUAL',act:p.onManual},{label:'DEMONSTRAÇÃO',act:()=>p.setScreen('selecao')},
+   {label:'LER QR CODE',act:p.onScan},{label:'CÓDIGO MANUAL',act:p.onManual},{label:'ESCOLHER MODO',act:p.onDemo},
   ];
   if(p.screen==='selecao')return materials.map(m=>({label:bins[m].label,act:()=>{p.setMaterial(m);p.setScreen('deposito');}}));
   if(p.screen==='deposito')return [{label:'DEMONSTRAR',act:p.onDemo}];

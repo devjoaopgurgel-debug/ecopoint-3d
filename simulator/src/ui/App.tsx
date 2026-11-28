@@ -1,7 +1,7 @@
 import {advance,begin,canRecord,freeze,initialDemo,makePlan,steps,tick} from '../simulation/engine';
 import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,faults,interlock,materials,occupancy,sampleFor,scenarios,storeItem,
  type Capacity,type Fault,type Material,type Scenario} from '../simulation/engineering';
-import {abandonRecord,finishRecord,identifyAccount,startRecord,type Identity} from './demoBridge';
+import {finishRecord,identifyAccount,startRecord,checkPlatform,hasPending,recoverRecord,DemoError,type Identity,type Platform} from './demoBridge';
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import type {View,Screen} from '../machine/Scene';
 import {components,byId,type ComponentId} from '../data/components';
@@ -42,6 +42,9 @@ export default function App(){
  const [selected,setSelected]=useState<ComponentId|null>(null);
  const [screen,setScreen]=useState<Screen>('inicio'),[scanning,setScanning]=useState(false),[code,setCode]=useState('');
  const [identity,setIdentity]=useState<Identity|null>(null),[identifying,setIdentifying]=useState(false),[identityError,setIdentityError]=useState('');
+ const [platform,setPlatform]=useState<Platform|'checking'|'down'>('checking');
+ const [pending,setPending]=useState(hasPending);
+ const [expired,setExpired]=useState(false);
  const [demo,setDemo]=useState(initialDemo),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[saving,setSaving]=useState(false);
  const [toolsOpen,setToolsOpen]=useState(false),[showDemo,setShowDemo]=useState(false),[clean,setClean]=useState(false);
  const [presentation,setPresentation]=useState(false),[economy,setEconomy]=useState(()=>window.matchMedia('(max-width: 650px)').matches);
@@ -50,7 +53,7 @@ export default function App(){
  const [capacity,setCapacity]=useState(emptyCapacity);
  const startGuard=useRef(false),stopped=useRef(false),committed=useRef(false),completing=useRef(false);
  const identityAttempt=useRef(0),sequence=useRef(0);
- const cancellation=useRef<Promise<void>>(Promise.resolve());
+ const healthAttempt=useRef(0);
  const viewMenu=useRef<HTMLDetailsElement>(null),materialSelect=useRef<HTMLSelectElement>(null);
  const block=interlock({fault,door,drawer,exploded})||(demo.stopped?'Restabeleça o ciclo após a parada.':'');
  const headroom=available(capacity,material);
@@ -59,16 +62,42 @@ export default function App(){
  const activeMaterial=demo.plan?.material??material;
  const user=identity?.firstName??null;
 
+ async function health(){
+  const attempt=++healthAttempt.current;
+  setPlatform('checking');
+  try{const mode=await checkPlatform();if(attempt===healthAttempt.current)setPlatform(mode);}
+  catch{if(attempt===healthAttempt.current)setPlatform('down');}
+ }
+ function reportError(error:unknown){
+  if(error instanceof DemoError&&error.status===403&&/identifica|expirada|revogada/i.test(error.message)){
+   setIdentity(null);setExpired(true);
+  }
+  setStatus(error instanceof Error?error.message:'Não foi possível confirmar com a plataforma.');
+ }
+ async function settle(finish=false){
+  if(completing.current)return;
+  completing.current=true;setSaving(true);
+  try{const message=await (finish?finishRecord():recoverRecord());if(message)setStatus(message);}
+  catch(error){reportError(error);}
+  finally{setPending(hasPending());completing.current=false;setSaving(false);}
+ }
+ useEffect(()=>{void health();if(hasPending())void settle();},[]);
+ useEffect(()=>{
+  if(!identity)return;
+  const timer=window.setTimeout(()=>{setIdentity(null);setExpired(true);},Math.max(0,Date.parse(identity.expiresAt)-Date.now()));
+  return ()=>clearTimeout(timer);
+ },[identity]);
+ function identifyPanel(){
+  if(completing.current||startGuard.current||demo.running)return;
+  setTeaching(false);setClean(false);setShowDemo(false);setToolsOpen(true);
+ }
  function setAngle(angle:View){
   setView(angle);setReset(value=>value+1);
   if(viewMenu.current)viewMenu.current.open=false;
  }
  function stop(message:string,hold=false){
   sequence.current++;stopped.current=true;startGuard.current=false;setBusy(false);
-  if(!completing.current){
-   const pending=abandonRecord().catch(()=>{});
-   cancellation.current=Promise.all([cancellation.current,pending]).then(()=>{});
-  }
+  if(!completing.current&&hasPending())void settle();
   setDemo(current=>hold?freeze(current):initialDemo);
   setStatus(message);
   if(!hold)setScreen('inicio');
@@ -94,7 +123,7 @@ export default function App(){
  }
  function restore(){
   stop('');identityAttempt.current++;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
-  setMaterial('Plástico');setScenario('standard');setTeaching(false);
+  setMaterial('Plástico');setScenario('standard');setTeaching(false);setExpired(false);
   setDoor(false);setDrawer(null);setFault(null);setInterior(false);setExploded(false);setWires(false);setShowPath(false);
   setSelected(null);setAngle('geral');setToolsOpen(false);setShowDemo(false);setScanning(false);
  }
@@ -106,19 +135,20 @@ export default function App(){
   if(!['carcaca','display','entrada','leds'].includes(id))setInterior(true);
  }
  async function manual(value=code){
-  if(demo.running||busy||identifying)return;
+  if(demo.running||busy||saving||pending||identifying)return;
   const attempt=++identityAttempt.current;
   setScreen('identificacao');setIdentifying(true);
-  setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
+  setTeaching(false);setExpired(false);setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
   try{
    const account=await identifyAccount(value);
    if(attempt!==identityAttempt.current)return;
-   setIdentity(account);setCode('');setScreen('selecao');
+   setIdentity(account);setStatus('');setCode('');setScreen('selecao');if(platform==='down')void health();
   }catch(error){if(attempt===identityAttempt.current)setIdentityError(error instanceof Error?error.message:'Código não reconhecido.');}
   finally{if(attempt===identityAttempt.current)setIdentifying(false);}
  }
  async function startDemo(){
   if(demo.running||startGuard.current||identifying||completing.current)return;
+  if(pending||(!teaching&&(!identity||!['online','fair'].includes(platform))))return;
   if(block){setStatus(block);return;}
   if(!headroom){setStatus('Compartimento de '+bins[material].label+' cheio. Escolha outro material.');return;}
   if(identity&&!teaching&&!(Date.parse(identity.expiresAt)>Date.now())){
@@ -131,25 +161,29 @@ export default function App(){
   startGuard.current=true;stopped.current=false;setBusy(true);setStatus('');
   try{
    if(decision.accepted&&!teaching){
-    await cancellation.current;
+    if(!identity)return;
+    await startRecord(material,identity);
     if(current!==sequence.current)return;
-    const result=await startRecord(material,identity);
-    if(!result||current!==sequence.current)return;
    }
    if(current!==sequence.current)return;
    committed.current=false;
    setShowDemo(false);setSelected(null);setToolsOpen(false);setInterior(true);
    setScreen('deposito');setDemo(begin(plan));
   }catch(error){
-   if(current===sequence.current)setStatus(error instanceof Error?error.message:'Não foi possível preparar o registro.');
+   if(current===sequence.current){reportError(error);setPending(hasPending());}
   }finally{
    if(current===sequence.current){startGuard.current=false;setBusy(false);}
   }
  }
  useEffect(()=>{
-  const timer=window.setInterval(()=>setDemo(state=>tick(state,.05)),50);
+  if(!demo.running||demo.paused)return;
+  let last=performance.now();
+  const timer=window.setInterval(()=>{
+   const now=performance.now(),delta=Math.min(.15,(now-last)/1000);last=now;
+   setDemo(state=>tick(state,delta));
+  },50);
   return ()=>clearInterval(timer);
- },[]);
+ },[demo.running,demo.paused]);
  useEffect(()=>{
   const plan=demo.plan;
   if(demo.phase==='idle'){setScreen('inicio');return;}
@@ -168,8 +202,7 @@ export default function App(){
   committed.current=true;
   setCapacity(previous=>storeItem(previous,plan.material,plan.sample.grams));
   if(canRecord(demo)){
-   completing.current=true;setSaving(true);
-   void finishRecord(setStatus).finally(()=>{completing.current=false;setSaving(false);});
+   void settle(true);
   }else setStatus('Demonstração didática concluída, sem registro ou pontuação.');
  },[demo.phase,demo.plan,demo.stopped]);
  useEffect(()=>{
@@ -192,7 +225,12 @@ export default function App(){
  const reason=decision?.accepted===false&&['validate','returnLift','returnSlide','rejected'].includes(demo.phase)?decision.reason:'';
  const focusView=component?focus[component.id]:undefined;
  const inactive=demo.running||busy||saving;
- const canStart=!inactive&&!identifying&&!block&&headroom;
+ const linked=platform==='online'||platform==='fair';
+ const canStart=!inactive&&!pending&&!identifying&&!block&&headroom&&(teaching||(linked&&Boolean(identity)));
+ const mode=platform==='fair'?'Feira offline':platform==='online'?'Integrado online':'Integrado à plataforma';
+ const connection=teaching?'Modo didático · sem registro':platform==='checking'?'Verificando conexão…':platform==='down'?'Integração indisponível':
+  saving?'Confirmando operação…':pending?'Registro a conferir':busy||demo.running?'Operação em andamento':expired?'Sessão expirada':
+  identity?mode+' · conta identificada':mode+' · aguardando identificação';
 
  return <div className="app" onKeyDown={event=>{
   if(event.key==='Escape'){setShowDemo(false);setToolsOpen(false);if(viewMenu.current)viewMenu.current.open=false;}
@@ -210,12 +248,16 @@ export default function App(){
   <main className="stage" aria-label="Modelo tridimensional interativo">
    <Suspense fallback={<div className="loading" role="status">Carregando modelo 3D…</div>}>
     <Scene material={material} setMaterial={setMaterial} reset={reset} inspection={inspection}
-     onManual={()=>{setToolsOpen(true);setClean(false);}} view={view} interior={interior} exploded={exploded}
+     onManual={identifyPanel} view={view} interior={interior} exploded={exploded}
      wires={wires} selected={selected} onSelect={select} screen={screen} setScreen={setScreen} user={user}
-     onScan={()=>setScanning(true)} onDemo={()=>setShowDemo(true)} demo={demo} reading={weighValue} doorOpen={door} drawer={drawer}
+     onScan={()=>{identifyPanel();setScanning(true);}} onDemo={()=>{setClean(false);setShowDemo(true);}} demo={demo} reading={weighValue} doorOpen={door} drawer={drawer}
      capacity={capacity} blocked={block} economy={economy} showPath={showPath}/>
    </Suspense>
    {!clean&&<>
+    <div className="connection" aria-live="polite"><span>{connection}</span>
+     {!teaching&&platform==='down'&&<button onClick={()=>void health()}>Verificar conexão</button>}
+     {pending&&!saving&&<button onClick={()=>void settle()}>Conferir ciclo anterior</button>}
+    </div>
     <div className="controls">
      {!demo.running&&(block||status||saving)&&<p className="cycle-hud" role="status">{saving?'Confirmando registro demonstrativo…':block||status}</p>}
      {demo.running&&stage&&<section className="cycle-hud" aria-label="Demonstração em andamento">
@@ -231,13 +273,18 @@ export default function App(){
       <button className="emergency" onClick={()=>safety('emergency')}>Parada de emergência</button>
      </section>}
      {showDemo&&<section className="demo-pop" aria-label="Preparar demonstração">
+      <label>Modo<select aria-label="Modo da demonstração" disabled={inactive||pending||identifying} value={teaching?'teaching':'linked'} onChange={e=>{
+       const local=e.target.value==='teaching';setTeaching(local);setStatus('');setExpired(false);
+       if(local){setIdentity(null);setIdentityError('');}else void health();
+      }}><option value="linked">{mode}</option><option value="teaching">Didático · sem registro</option></select></label>
+      {!teaching&&!identity&&<button disabled={inactive||pending} onClick={identifyPanel}>Identificar conta ECOPOINT</button>}
       <label>Material<select ref={materialSelect} aria-label="Material da demonstração" value={material} onChange={e=>setMaterial(e.target.value as Material)}>
        {materials.map(m=><option key={m} value={m}>{m==='Plástico'?'Garrafa PET':m==='Metal'?'Lata de metal':'Papel seco'}</option>)}
       </select></label>
       <label>Amostra<select aria-label="Amostra virtual" value={scenario} onChange={e=>setScenario(e.target.value as Scenario)}>
        {Object.entries(scenarios).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
-      <label className="checkbox"><input type="checkbox" checked={teaching} onChange={e=>setTeaching(e.target.checked)}/> Modo didático sem registro</label>
+
       {!headroom&&<small className="error" role="status">Compartimento de {bins[material].label} cheio.</small>}
       <button className="primary" disabled={!canStart} onClick={startDemo}>{busy?'Preparando…':'Iniciar ciclo'}</button>
       <button className="quiet" aria-label="Fechar demonstração" onClick={()=>setShowDemo(false)}>×</button>
@@ -275,7 +322,8 @@ export default function App(){
      {identifying&&<p role="status">Identificando…</p>}
      {identityError&&<p className="error" role="alert">{identityError}</p>}
      {identity&&<div><p role="status">Usuário identificado: {identity.firstName}</p>
-      <button disabled={inactive} onClick={()=>{setIdentity(null);setScreen('inicio');}}>Remover identificação</button></div>}
+      <button disabled={inactive} onClick={()=>{setIdentity(null);setExpired(false);setStatus('');setScreen('inicio');}}>Remover identificação</button></div>}
+     {identity&&<button className="primary" onClick={()=>{setToolsOpen(false);setShowDemo(true);}}>Escolher material</button>}
      <details><summary>Capacidade simulada</summary><CapacityStatus capacity={capacity}/>
       <button onClick={()=>{setInterior(true);setAngle('coleta');setToolsOpen(false);}}>Ver compartimentos</button>
      </details>

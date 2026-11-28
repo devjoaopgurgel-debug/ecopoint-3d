@@ -1,10 +1,19 @@
 import {afterEach,it,expect,vi} from 'vitest';
-import {startRecord,abandonRecord} from '../ui/demoBridge';
-afterEach(async()=>{await abandonRecord();vi.unstubAllGlobals();});
-it('preserva a pesagem offline e não anuncia pontos quando o servidor está indisponível',async()=>{
- vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('offline')));
- await expect(startRecord('Plástico',null)).resolves.toEqual({weight:38,points:0});
- await expect(startRecord('Metal',null)).resolves.toEqual({weight:24,points:0});
- await expect(startRecord('Papel',null)).resolves.toEqual({weight:15,points:0});
- await expect(startRecord('Metal',{sessionId:'abc',firstName:'Teste',expiresAt:''})).rejects.toThrow('offline');
+import {startRecord,checkPlatform} from '../ui/demoBridge';
+import {materials,sampleFor} from './engineering';
+afterEach(()=>vi.unstubAllGlobals());
+it('preserva a pesagem didática sem rede e impede o início integrado sem identidade',async()=>{
+ const fetch=vi.fn();vi.stubGlobal('fetch',fetch);
+ vi.stubGlobal('sessionStorage',{getItem:()=>null});
+ expect(materials.map(material=>sampleFor(material,'standard').grams)).toEqual([38,24,15]);
+ await expect(startRecord('Metal',null)).rejects.toThrow('Identifique');
+ expect(fetch).not.toHaveBeenCalled();
+});
+it('exige um modo confirmado pelo servidor para sinalizar conexão',async()=>{
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({mode:'fair'}))
+  .mockResolvedValueOnce(Response.json({mode:'online'})).mockResolvedValueOnce(new Response(null,{status:503})));
+ await expect(checkPlatform()).rejects.toThrow();
+ await expect(checkPlatform()).resolves.toBe('fair');
+ await expect(checkPlatform()).resolves.toBe('online');
+ await expect(checkPlatform()).rejects.toThrow();
 });
