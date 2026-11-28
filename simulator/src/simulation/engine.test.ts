@@ -93,7 +93,7 @@ describe('contrato do gateway',()=>{
   expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({code});
   await expect(identifyAccount('QR qualquer')).rejects.toThrow('Código desconhecido.');
  });
- const account={sessionId:'sessao',firstName:'Conta',expiresAt:'data'};
+ const account={sessionId:'sessao',firstName:'Conta',balance:0,expiresAt:'data'};
  const receipt=(state:string,points=3)=>Response.json({id:'ciclo',weight:38,points,state,scope:'online',realCredits:0});
  it('concilia início perdido com a mesma chave e cancela a animação interrompida',async()=>{
   const api=vi.fn().mockRejectedValueOnce(new Error('rede')).mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(receipt('cancelled'));
@@ -110,7 +110,7 @@ describe('contrato do gateway',()=>{
   await startRecord('Papel',account);
   await expect(finishRecord()).rejects.toThrow('Sem resposta');
   expect(hasPending()).toBe(true);
-  await expect(recoverRecord()).resolves.toEqual({state:'completed',message:'Simulação online registrada · +1 ponto simulado'});
+  await expect(recoverRecord()).resolves.toEqual({state:'completed',points:1,message:'Reciclagem virtual registrada · +1 ponto ECOPOINT'});
   expect(api.mock.calls[1][1].body).toBe(api.mock.calls[2][1].body);
   expect(hasPending()).toBe(false);
  });
@@ -124,6 +124,6 @@ describe('contrato do gateway',()=>{
  it('consulta o resultado final quando a identificação expirou após o envio',async()=>{
   const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(Response.json({error:'Identificação expirada.'},{status:403})).mockResolvedValueOnce(receipt('completed'));
   vi.stubGlobal('fetch',api);await startRecord('Plástico',account);
-  await expect(finishRecord()).resolves.toMatchObject({state:'completed',message:expect.stringContaining('+3 pontos simulados')});
+  await expect(finishRecord()).resolves.toMatchObject({state:'completed',message:expect.stringContaining('+3 pontos ECOPOINT')});
  });
 });

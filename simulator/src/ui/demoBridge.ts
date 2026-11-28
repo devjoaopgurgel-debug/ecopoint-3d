@@ -1,9 +1,9 @@
 import type {Material} from '../simulation/engineering';
 
 const materialCode={Plástico:'PET',Metal:'METAL',Papel:'PAPEL'} as const;
-export type Identity={sessionId:string;firstName:string;expiresAt:string};
+export type Identity={sessionId:string;firstName:string;balance:number;expiresAt:string};
 export type Platform='online';
-type Receipt={id:string;state:'started'|'completed'|'cancelled';weight:number;points:number;scope?:Platform;realCredits:0};
+type Receipt={id:string;state:'started'|'completed'|'cancelled';weight:number;points:number;scope?:Platform;firstName?:string;balance?:number;realCredits:0};
 type Pending={requestId:string;sessionId:string;material:'PET'|'METAL'|'PAPEL';id?:string;arrived:boolean};
 const key='ecopoint.pending.v1';
 
@@ -52,14 +52,15 @@ export async function startRecord(material:Material,account:Identity|null){
   throw error;
  }finally{starting=null;}
 }
-type Outcome={state:'cancelled'|'completed';message:string};
+type Outcome={state:'cancelled';message:string}|{state:'completed';points:number;firstName?:string;balance?:number;message:string};
 function describe(receipt:Receipt):Outcome{
  if(receipt.state==='cancelled')return {state:'cancelled',message:'Cancelamento confirmado pelo servidor · sem pontuação.'};
  if(receipt.state!=='completed'||receipt.realCredits!==0||!Number.isSafeInteger(receipt.points)||receipt.points<0)
   throw new DemoError('O servidor não confirmou o resultado do ciclo.',503);
  const points=receipt.points;
- return {state:'completed',message:'Simulação online registrada'+' · +'+points+
-  (points===1?' ponto simulado':' pontos simulados')};
+ const details=typeof receipt.firstName==='string'&&Number.isSafeInteger(receipt.balance)&&receipt.balance!>=0?{firstName:receipt.firstName,balance:receipt.balance}:{};
+ return {state:'completed',points,...details,message:'Reciclagem virtual registrada'+' · +'+points+
+  (points===1?' ponto ECOPOINT':' pontos ECOPOINT')};
 }
 async function reconcile(){
  if(starting)await starting.catch(()=>{});

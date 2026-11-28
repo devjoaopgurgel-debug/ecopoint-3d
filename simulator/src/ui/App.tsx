@@ -1,3 +1,4 @@
+import type {DisplayNotice} from '../machine/screen-content';
 import {advance,begin,canRecord,freeze,initialDemo,makePlan,steps,tick} from '../simulation/engine';
 import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,interlock,materials,occupancy,sampleFor,storeItem,
  type Capacity,type Material,type Scenario} from '../simulation/engineering';
@@ -42,6 +43,7 @@ export default function App(){
  const [pending,setPending]=useState(hasPending);
  const [expired,setExpired]=useState(false);
  const [registered,setRegistered]=useState(false);
+ const [notice,setNotice]=useState<DisplayNotice|null>(null);
  const [demo,setDemo]=useState(initialDemo),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[saving,setSaving]=useState(false);
  const [toolsOpen,setToolsOpen]=useState(false),[showDemo,setShowDemo]=useState(false),[clean,setClean]=useState(false);
  const [presentation,setPresentation]=useState(false),[economy,setEconomy]=useState(()=>window.matchMedia('(max-width: 650px)').matches);
@@ -66,28 +68,44 @@ export default function App(){
  }
  function reportError(error:unknown){
   if(error instanceof DemoError&&error.status===403&&/identifica|expirada|revogada/i.test(error.message)){
-   setIdentity(null);setExpired(true);
+   setIdentity(null);setNotice({kind:'expired'});setRegistered(false);setExpired(true);
   }
   setStatus(error instanceof Error?error.message:'Não foi possível confirmar com a plataforma.');
  }
  async function settle(finish=false){
   if(completing.current)return;
+  const attempt=sequence.current;
   completing.current=true;setSaving(true);
   try{
    const receipt=await (finish?finishRecord():recoverRecord());
-   if(receipt){setStatus(receipt.message);setRegistered(receipt.state==='completed');}
+   if(receipt&&sequence.current===attempt){
+    setStatus(receipt.message);setRegistered(receipt.state==='completed');
+    if(receipt.state==='completed'){
+     setNotice({kind:'complete',points:receipt.points,balance:receipt.balance,firstName:receipt.firstName});
+     if(receipt.balance!==undefined)setIdentity(old=>old?{...old,balance:receipt.balance!}:null);
+    }else setNotice({kind:'cancel'});
+   }
   }
-  catch(error){reportError(error);}
+  catch(error){if(sequence.current===attempt){setNotice({kind:'pending'});reportError(error);}}
   finally{setPending(hasPending());completing.current=false;setSaving(false);}
  }
  useEffect(()=>{void health();if(hasPending())void settle();},[]);
  useEffect(()=>{
   if(!identity)return;
-  const timer=window.setTimeout(()=>{setIdentity(null);setExpired(true);},Math.max(0,Date.parse(identity.expiresAt)-Date.now()));
+  const timer=window.setTimeout(()=>{setIdentity(null);setNotice({kind:'expired'});setRegistered(false);setExpired(true);},Math.max(0,Date.parse(identity.expiresAt)-Date.now()));
   return ()=>clearTimeout(timer);
  },[identity]);
+ useEffect(()=>{
+  if(notice?.kind!=='complete')return;
+  const timer=window.setTimeout(()=>{
+   identityAttempt.current++;setIdentity(null);setNotice(null);setRegistered(false);setCode('');setIdentityError('');setStatus('');
+   setDemo(initialDemo);setScreen('inicio');setToolsOpen(false);setShowDemo(false);setScanning(false);setInterior(false);
+  },15000);
+  return ()=>clearTimeout(timer);
+ },[notice]);
  function identifyPanel(){
   if(completing.current||startGuard.current||demo.running)return;
+  if(notice){setNotice(null);setIdentity(null);setRegistered(false);setDemo(initialDemo);setStatus('');setCode('');}
   setTeaching(false);setClean(false);setShowDemo(false);setToolsOpen(true);
  }
  function setAngle(angle:View){
@@ -95,7 +113,7 @@ export default function App(){
 
  }
  function stop(message:string,hold=false){
-  sequence.current++;setRegistered(false);stopped.current=true;startGuard.current=false;setBusy(false);
+  sequence.current++;setNotice(message?{kind:'cancel'}:null);setRegistered(false);stopped.current=true;startGuard.current=false;setBusy(false);
   if(!completing.current&&hasPending())void settle();
   setDemo(current=>hold?freeze(current):initialDemo);
   setStatus(message);
@@ -117,7 +135,7 @@ export default function App(){
   setDemo(initialDemo);setScreen('inicio');setStatus('Simulação restabelecida. Inicie um novo ciclo.');
  }
  function restore(){
-  stop('');identityAttempt.current++;manualInFlight.current=false;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
+  stop('');sequence.current++;identityAttempt.current++;manualInFlight.current=false;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
   setMaterial('Plástico');setScenario('standard');setTeaching(false);setExpired(false);
   setDoor(false);setDrawer(null);setInterior(false);setWires(false);setShowPath(false);
   setSelected(null);setAngle('geral');setToolsOpen(false);setShowDemo(false);setScanning(false);
@@ -133,7 +151,7 @@ export default function App(){
  async function manual(value=code){
   if(demo.running||busy||saving||pending||manualInFlight.current)return;
   const attempt=++identityAttempt.current;
-  setScreen('identificacao');setIdentifying(true);
+  setDemo(initialDemo);setNotice(null);setScreen('identificacao');setIdentifying(true);
   setTeaching(false);setExpired(false);setRegistered(false);setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
   if(!/^ECO-[A-F0-9]{32}$/i.test(value.trim())){
    setIdentifying(false);
@@ -160,7 +178,7 @@ export default function App(){
   const decision=evaluateSample(material,sample);
   const plan=makePlan(material,sample,decision,capacity[material].count,teaching);
   const current=++sequence.current;
-  startGuard.current=true;setRegistered(false);stopped.current=false;setBusy(true);setStatus('');
+  startGuard.current=true;setNotice(null);setRegistered(false);stopped.current=false;setBusy(true);setStatus('');
   try{
    if(decision.accepted&&!teaching){
     if(!identity)return;
@@ -199,7 +217,7 @@ export default function App(){
    case 'stored':setScreen('final');break;
    default:setScreen('deposito');
   }
-  if(demo.phase==='rejected'&&!plan.decision.accepted)setStatus(plan.decision.reason+' Objeto devolvido, sem pontuação.');
+  if(demo.phase==='rejected'&&!plan.decision.accepted){setNotice({kind:'reject'});setStatus(plan.decision.reason+' Objeto devolvido, sem pontuação.');}
   if(demo.phase!=='stored'||committed.current||!plan.decision.accepted)return;
   committed.current=true;
   setCapacity(previous=>storeItem(previous,plan.material,plan.sample.grams));
@@ -251,7 +269,7 @@ export default function App(){
    <Suspense fallback={<div className="loading" role="status">Carregando modelo 3D…</div>}>
     <Scene material={material} setMaterial={setMaterial} reset={reset} inspection={inspection}
      onManual={identifyPanel} view={view} interior={interior} exploded={false}
-     wires={wires} selected={selected} onSelect={select} screen={screen} setScreen={setScreen} user={user}
+     wires={wires} selected={selected} onSelect={select} screen={screen} setScreen={setScreen} user={user} balance={identity?.balance??null} notice={notice} saving={saving} pending={pending} teaching={teaching}
      onScan={()=>{identifyPanel();setScanning(true);}} onDemo={()=>{setClean(false);setShowDemo(true);}} demo={demo} reading={weighValue} doorOpen={door} drawer={drawer}
      capacity={capacity} blocked={block} economy={economy} showPath={showPath}/>
    </Suspense>
@@ -260,18 +278,18 @@ export default function App(){
      {!teaching&&platform==='down'&&<button onClick={()=>void health()}>Verificar conexão</button>}
      {registered&&!teaching&&!pending&&!saving&&<>
       <a href="/api/demo/history" target="_blank" rel="noopener noreferrer">Ver registro no site</a>
-      {platform==='online'&&<small>Pontos na carteira demonstrativa. Consulte o saldo no painel do site.</small>}
+      {platform==='online'&&<small>Consulte seus pontos no painel do site.</small>}
      </>}
      {pending&&!saving&&<button onClick={()=>void settle()}>Conferir ciclo anterior</button>}
     </div>
     <div className="controls">
-     {!demo.running&&(block||status||saving)&&<p className="cycle-hud" role="status">{saving?'Confirmando registro demonstrativo…':block||status}</p>}
+     {!demo.running&&(block||status||saving)&&<p className="cycle-hud" role="status">{saving?'Confirmando registro…':block||status}</p>}
      {demo.running&&stage&&<section className="cycle-hud" aria-label="Demonstração em andamento">
       <div>
        <strong role="status">{bins[activeMaterial].label} · {demo.paused?'Pausado':stage.title}</strong>
        <small>{reason||stage.detail}</small>
        {weighValue!==null&&<small className="readout">{weighValue} g simulados</small>}
-       {(status||saving)&&<small role="status">{status||'Confirmando registro demonstrativo…'}</small>}
+       {(status||saving)&&<small role="status">{status||'Confirmando registro…'}</small>}
       </div>
       <button onClick={()=>setDemo(state=>({...state,paused:!state.paused}))}>{demo.paused?'Continuar':'Pausar'}</button>
       {demo.plan?.teaching&&<button disabled={demo.phase==='stored'||demo.phase==='rejected'} onClick={()=>setDemo(state=>({...advance(state),paused:true}))}>Próxima etapa</button>}
@@ -280,7 +298,7 @@ export default function App(){
      {showDemo&&<section className="demo-pop" aria-label="Preparar demonstração">
       <label>Modo<select aria-label="Modo da demonstração" disabled={inactive||pending||identifying} value={teaching?'teaching':'linked'} onChange={e=>{
        const local=e.target.value==='teaching';setTeaching(local);setRegistered(false);setStatus('');setExpired(false);
-       if(local){setIdentity(null);setIdentityError('');}else void health();
+       if(local){setIdentity(null);setNotice(null);setDemo(initialDemo);setIdentityError('');setCode('');}else void health();
       }}><option value="linked">{mode}</option><option value="teaching">Didático · sem registro</option></select></label>
       {!teaching&&!identity&&<button disabled={inactive||pending} onClick={identifyPanel}>Identificar conta ECOPOINT</button>}
       <label>Material<select ref={materialSelect} disabled={inactive||identifying} aria-label="Material da demonstração" value={material} onChange={e=>setMaterial(e.target.value as Material)}>
@@ -322,7 +340,7 @@ export default function App(){
      {identifying&&<p role="status">Identificando…</p>}
      {identityError&&<p className="error" role="alert">{identityError}</p>}
      {identity&&<div><p role="status">Usuário identificado: {identity.firstName}</p>
-      <button disabled={inactive} onClick={()=>{setIdentity(null);setExpired(false);setRegistered(false);setStatus('');setScreen('inicio');}}>Remover identificação</button></div>}
+      <button disabled={inactive} onClick={()=>{setIdentity(null);setNotice(null);setDemo(initialDemo);setCode('');setExpired(false);setRegistered(false);setStatus('');setScreen('inicio');}}>Remover identificação</button></div>}
      {identity&&<button className="primary" onClick={()=>{setToolsOpen(false);setShowDemo(true);}}>Escolher material</button>}
      <details><summary>Capacidade simulada</summary><CapacityStatus capacity={capacity}/>
       <button onClick={()=>{setInterior(true);setAngle('coleta');setToolsOpen(false);}}>Ver compartimentos</button>

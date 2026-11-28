@@ -1,3 +1,4 @@
+import type {DisplayNotice} from './screen-content';
 import {pose,routeFrames} from '../simulation/motion';
 import {available,bins,evaluateSample,materials,sampleFor,type Capacity,type Material,type Point} from '../simulation/engineering';
 import {Box as Plate,CompartmentModel,Item,Levels,PaperBranch,Trough,routeOrigin,routeEnds} from './EngineeringParts';
@@ -13,7 +14,7 @@ import type {ComponentId} from '../data/components';
 import {makePlan,steps,type DemoState,type Plan} from '../simulation/engine';
 export type {View} from './CameraRig';
 export type Screen='inicio'|'identificacao'|'selecao'|'deposito'|'pesagem'|'resultado'|'compactacao'|'coleta'|'final'|'rejeicao';
-type Props={material:Material;setMaterial:(m:Material)=>void;onManual:()=>void;reset:number;inspection:number;view:View;interior:boolean;exploded:boolean;wires:boolean;selected:ComponentId|null;onSelect:(id:ComponentId)=>void;screen:Screen;setScreen:(s:Screen)=>void;user:string|null;onScan:()=>void;onDemo:()=>void;demo:DemoState;reading:number|null;doorOpen:boolean;drawer:Material|null;capacity:Capacity;blocked:string;economy:boolean;showPath:boolean;};
+type Props={material:Material;setMaterial:(m:Material)=>void;onManual:()=>void;reset:number;inspection:number;view:View;interior:boolean;exploded:boolean;wires:boolean;selected:ComponentId|null;onSelect:(id:ComponentId)=>void;screen:Screen;setScreen:(s:Screen)=>void;user:string|null;balance:number|null;notice:DisplayNotice|null;saving:boolean;pending:boolean;teaching:boolean;onScan:()=>void;onDemo:()=>void;demo:DemoState;reading:number|null;doorOpen:boolean;drawer:Material|null;capacity:Capacity;blocked:string;economy:boolean;showPath:boolean;};
 const silver='#aab4b8',graphite='#252b30';
 function visibleHit(object:THREE.Object3D){for(let node:THREE.Object3D|null=object;node;node=node.parent)if(!node.visible)return false;return true}
 function Part({id,children,onSelect,selected}: {id:ComponentId;children:React.ReactNode;onSelect:(id:ComponentId)=>void;selected:boolean}){const canClick=useSceneClick();const [hover,setHover]=useState(false);const highlight=useRef<THREE.Group>(null);useEffect(()=>{if(!hover&&!selected)return;const originals:{m:THREE.MeshStandardMaterial;c:THREE.Color;i:number}[]=[];highlight.current?.traverse(o=>{if(o instanceof THREE.Mesh){const m=o.material;if(m instanceof THREE.MeshStandardMaterial){originals.push({m,c:m.emissive.clone(),i:m.emissiveIntensity});m.emissive.set('#2fa98d');m.emissiveIntensity=.45}}});return()=>originals.forEach(({m,c,i})=>{m.emissive.copy(c);m.emissiveIntensity=i})},[hover,selected]);return <group ref={highlight} onPointerOver={e=>{if(!visibleHit(e.object))return;e.stopPropagation();setHover(true);document.body.style.cursor='pointer'}} onPointerOut={e=>{e.stopPropagation();setHover(false);document.body.style.cursor='auto'}} onClick={e=>{if(!visibleHit(e.object))return;e.stopPropagation();if(!canClick(e.delta))return;onSelect(id)}}>{children}{(hover||selected)&&<pointLight color='#6affc8' intensity={1.5} distance={5}/ >}{hover&&<Html center position={[0,.3,0]} style={{pointerEvents:'none'}}><span className="part-tip">{id.toUpperCase()}</span></Html>}</group>}
@@ -221,7 +222,7 @@ function Machine(p:Props){
  <Box pos={[-.753,-.25,.34]} size={[.42,.05,.22]} color='#6e858b' metalness={.6}/>
  {cut&&weighing&&<Label position={[-.49,-.546,.595]} fontSize={.059}
   color="#054135" outlineColor="#c9f6e2" outlineWidth={.003}>BALANÇA</Label>}
- {cut&&(p.demo.running||p.demo.stopped)&&<Display {...p} onFocus={()=>{}}/>}
+ {cut&&(p.demo.running||p.demo.stopped||p.notice||p.user!==null||p.saving||p.pending)&&<Display {...p} onFocus={()=>{}}/>}
  {part('entrada',<group>
   {[-1,1].map(sign=><Plate key={sign} pos={[sign*.371,.21,.554]} size={[.038,1.22,.073]} color="#627881" metalness={.6}/>)}
   <group ref={guard}>
