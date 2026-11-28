@@ -2,7 +2,7 @@ import type {Material} from '../simulation/engineering';
 
 const materialCode={Plástico:'PET',Metal:'METAL',Papel:'PAPEL'} as const;
 export type Identity={sessionId:string;firstName:string;expiresAt:string};
-export type Platform='online'|'fair';
+export type Platform='online';
 type Receipt={id:string;state:'started'|'completed'|'cancelled';weight:number;points:number;scope?:Platform;realCredits:0};
 type Pending={requestId:string;sessionId:string;material:'PET'|'METAL'|'PAPEL';id?:string;arrived:boolean};
 const key='ecopoint.pending.v1';
@@ -24,7 +24,7 @@ async function endpoint<T>(path:string,body?:object):Promise<T>{
 }
 export async function checkPlatform():Promise<Platform>{
  const result=await endpoint<{mode?:string}>('status');
- if(result.mode==='online'||result.mode==='fair')return result.mode;
+ if(result.mode==='online')return result.mode;
  throw new DemoError('A plataforma não confirmou o ambiente.',503);
 }
 export const identifyAccount=(code:string)=>endpoint<Identity>('fair-identify',{code:code.trim()});
@@ -58,8 +58,8 @@ function describe(receipt:Receipt):Outcome{
  if(receipt.state!=='completed'||receipt.realCredits!==0||!Number.isSafeInteger(receipt.points)||receipt.points<0)
   throw new DemoError('O servidor não confirmou o resultado do ciclo.',503);
  const points=receipt.points;
- return {state:'completed',message:(receipt.scope==='online'?'Simulação online registrada':'Depósito de feira registrado')+' · +'+points+
-  (receipt.scope==='online'?(points===1?' ponto simulado':' pontos simulados'):(points===1?' ponto demonstrativo':' pontos demonstrativos'))};
+ return {state:'completed',message:'Simulação online registrada'+' · +'+points+
+  (points===1?' ponto simulado':' pontos simulados')};
 }
 async function reconcile(){
  if(starting)await starting.catch(()=>{});

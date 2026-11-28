@@ -13,7 +13,7 @@ it('exige um modo confirmado pelo servidor para sinalizar conexão',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({mode:'fair'}))
   .mockResolvedValueOnce(Response.json({mode:'online'})).mockResolvedValueOnce(new Response(null,{status:503})));
  await expect(checkPlatform()).rejects.toThrow();
- await expect(checkPlatform()).resolves.toBe('fair');
+ await expect(checkPlatform()).rejects.toThrow();
  await expect(checkPlatform()).resolves.toBe('online');
  await expect(checkPlatform()).rejects.toThrow();
 });

@@ -71,4 +71,4 @@ Sequência de prototipagem recomendada pelo conceito implementado. Comece pela t
 
 ## Modo de apresentação
 
-Use **Ver interior** para o corte, **Vista explodida** para a separação visual e **Recursos → Componentes** para abrir as fichas e câmeras de detalhe. **Demonstrar** permite escolher a amostra, pausar ou avançar em modo didático sem registro. **Recursos → Capacidade simulada** mostra os três níveis. Em **Manutenção simulada**, abra a porta, retire uma caixa ou demonstre falhas. Use **Modo gráfico leve** se o notebook precisar reduzir resolução e sombras. O estudo técnico pode ser apresentado com uma conta fictícia na feira, ou em modo didático sem atribuição de pontos.
+Use **Ver interior** para o corte e **Recursos → Componentes** para inspecionar as peças. Em **Demonstrar**, escolha PET, metal ou papel e uma das duas amostras. A manutenção permite retirar um recipiente e verificar os intertravamentos.

@@ -28,9 +28,7 @@
     "app/**/*.ts",
     "lib/**/*.ts",
     ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts",
-    ".local/2am-demo/next/types/**/*.ts",
-    ".local/2am-demo/next/dev/types/**/*.ts"
+    ".next/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

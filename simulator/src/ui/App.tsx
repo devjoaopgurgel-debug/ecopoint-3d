@@ -1,6 +1,6 @@
 import {advance,begin,canRecord,freeze,initialDemo,makePlan,steps,tick} from '../simulation/engine';
-import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,faults,interlock,materials,occupancy,sampleFor,scenarios,storeItem,
- type Capacity,type Fault,type Material,type Scenario} from '../simulation/engineering';
+import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,interlock,materials,occupancy,sampleFor,storeItem,
+ type Capacity,type Material,type Scenario} from '../simulation/engineering';
 import {finishRecord,identifyAccount,startRecord,checkPlatform,hasPending,recoverRecord,DemoError,type Identity,type Platform} from './demoBridge';
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import type {View,Screen} from '../machine/Scene';
@@ -8,10 +8,6 @@ import {components,byId,type ComponentId} from '../data/components';
 
 const Scene=lazy(()=>import('../machine/Scene'));
 const Scanner=lazy(()=>import('../qr/Scanner'));
-const views:{id:View;label:string}[]=[
- {id:'frente',label:'Frente'},{id:'traseira',label:'Traseira'},{id:'esquerda',label:'Lateral esquerda'},
- {id:'direita',label:'Lateral direita'},{id:'superior',label:'Superior'},{id:'inferior',label:'Inferior'},{id:'geral',label:'Visão geral'},
-];
 const focus:Partial<Record<ComponentId,{view:View;label:string}>>={
  plataforma:{view:'balanca',label:'Aproximar balança'},celula:{view:'balanca',label:'Aproximar balança'},hx711:{view:'eletronica',label:'Aproximar eletrônica'},
  esp32:{view:'eletronica',label:'Aproximar eletrônica'},alimentacao:{view:'eletronica',label:'Aproximar eletrônica'},
@@ -37,7 +33,7 @@ export default function App(){
  const [material,setMaterial]=useState<Material>('Plástico');
  const [scenario,setScenario]=useState<Scenario>('standard'),[teaching,setTeaching]=useState(false);
  const [view,setView]=useState<View>('geral'),[reset,setReset]=useState(0),[inspection,setInspection]=useState(0);
- const [interior,setInterior]=useState(false),[exploded,setExploded]=useState(false),[wires,setWires]=useState(false);
+ const [interior,setInterior]=useState(false),[wires,setWires]=useState(false);
  const [showPath,setShowPath]=useState(false);
  const [selected,setSelected]=useState<ComponentId|null>(null);
  const [screen,setScreen]=useState<Screen>('inicio'),[scanning,setScanning]=useState(false),[code,setCode]=useState('');
@@ -50,13 +46,12 @@ export default function App(){
  const [toolsOpen,setToolsOpen]=useState(false),[showDemo,setShowDemo]=useState(false),[clean,setClean]=useState(false);
  const [presentation,setPresentation]=useState(false),[economy,setEconomy]=useState(()=>window.matchMedia('(max-width: 650px)').matches);
  const [door,setDoor]=useState(false),[drawer,setDrawer]=useState<Material|null>(null),[maintenance,setMaintenance]=useState<Material>('Plástico');
- const [fault,setFault]=useState<Fault|null>(null),[faultChoice,setFaultChoice]=useState<Fault>('jam');
  const [capacity,setCapacity]=useState(emptyCapacity);
  const startGuard=useRef(false),stopped=useRef(false),committed=useRef(false),completing=useRef(false);
  const identityAttempt=useRef(0),sequence=useRef(0);
  const healthAttempt=useRef(0);
- const viewMenu=useRef<HTMLDetailsElement>(null),materialSelect=useRef<HTMLSelectElement>(null);
- const block=interlock({fault,door,drawer,exploded})||(demo.stopped?'Restabeleça o ciclo após a parada.':'');
+ const materialSelect=useRef<HTMLSelectElement>(null);
+ const block=interlock({fault:null,door,drawer,exploded:false})||(demo.stopped?'Restabeleça o ciclo após a parada.':'');
  const headroom=available(capacity,material);
  const component=selected?byId[selected]:null;
  const stage=demo.phase==='idle'?null:steps[demo.phase];
@@ -97,7 +92,7 @@ export default function App(){
  }
  function setAngle(angle:View){
   setView(angle);setReset(value=>value+1);
-  if(viewMenu.current)viewMenu.current.open=false;
+
  }
  function stop(message:string,hold=false){
   sequence.current++;setRegistered(false);stopped.current=true;startGuard.current=false;setBusy(false);
@@ -105,10 +100,6 @@ export default function App(){
   setDemo(current=>hold?freeze(current):initialDemo);
   setStatus(message);
   if(!hold)setScreen('inicio');
- }
- function safety(event:Fault){
-  stop(faults[event]+' · movimento interrompido.',true);
-  setFault(event);
  }
  function toggleDoor(){
   if(drawer)return;
@@ -123,12 +114,12 @@ export default function App(){
   setDoor(true);setDrawer(maintenance);setInterior(true);setAngle('traseira');
  }
  function recover(){
-  setFault(null);setDemo(initialDemo);setScreen('inicio');setStatus('Simulação restabelecida. Inicie um novo ciclo.');
+  setDemo(initialDemo);setScreen('inicio');setStatus('Simulação restabelecida. Inicie um novo ciclo.');
  }
  function restore(){
   stop('');identityAttempt.current++;manualInFlight.current=false;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
   setMaterial('Plástico');setScenario('standard');setTeaching(false);setExpired(false);
-  setDoor(false);setDrawer(null);setFault(null);setInterior(false);setExploded(false);setWires(false);setShowPath(false);
+  setDoor(false);setDrawer(null);setInterior(false);setWires(false);setShowPath(false);
   setSelected(null);setAngle('geral');setToolsOpen(false);setShowDemo(false);setScanning(false);
  }
  function select(id:ComponentId){
@@ -159,7 +150,7 @@ export default function App(){
  }
  async function startDemo(){
   if(demo.running||startGuard.current||identifying||completing.current)return;
-  if(pending||(!teaching&&(!identity||!['online','fair'].includes(platform))))return;
+  if(pending||(!teaching&&(!identity||platform!=='online')))return;
   if(block){setStatus(block);return;}
   if(!headroom){setStatus('Compartimento de '+bins[material].label+' cheio. Escolha outro material.');return;}
   if(identity&&!teaching&&!(Date.parse(identity.expiresAt)>Date.now())){
@@ -236,15 +227,15 @@ export default function App(){
  const reason=decision?.accepted===false&&['validate','returnLift','returnSlide','rejected'].includes(demo.phase)?decision.reason:'';
  const focusView=component?focus[component.id]:undefined;
  const inactive=demo.running||busy||saving;
- const linked=platform==='online'||platform==='fair';
+ const linked=platform==='online';
  const canStart=!inactive&&!pending&&!identifying&&!block&&headroom&&(teaching||(linked&&Boolean(identity)));
- const mode=platform==='fair'?'Feira offline':platform==='online'?'Integrado online':'Integrado à plataforma';
+ const mode=platform==='online'?'Integrado online':'Integrado à plataforma';
  const connection=teaching?'Modo didático · sem registro':platform==='checking'?'Verificando conexão…':platform==='down'?'Integração indisponível':
   saving?'Confirmando operação…':pending?'Registro a conferir':expired?'Sessão expirada':registered?'Operação registrada':busy||demo.running?'Operação em andamento':
   identity?mode+' · conta identificada':mode+' · aguardando identificação';
 
  return <div className="app" onKeyDown={event=>{
-  if(event.key==='Escape'){setShowDemo(false);setToolsOpen(false);if(viewMenu.current)viewMenu.current.open=false;}
+  if(event.key==='Escape'){setShowDemo(false);setToolsOpen(false);}
  }}>
   <header className="topbar">
    <div className="brand"><picture className="brand-lockup">
@@ -259,7 +250,7 @@ export default function App(){
   <main className="stage" aria-label="Modelo tridimensional interativo">
    <Suspense fallback={<div className="loading" role="status">Carregando modelo 3D…</div>}>
     <Scene material={material} setMaterial={setMaterial} reset={reset} inspection={inspection}
-     onManual={identifyPanel} view={view} interior={interior} exploded={exploded}
+     onManual={identifyPanel} view={view} interior={interior} exploded={false}
      wires={wires} selected={selected} onSelect={select} screen={screen} setScreen={setScreen} user={user}
      onScan={()=>{identifyPanel();setScanning(true);}} onDemo={()=>{setClean(false);setShowDemo(true);}} demo={demo} reading={weighValue} doorOpen={door} drawer={drawer}
      capacity={capacity} blocked={block} economy={economy} showPath={showPath}/>
@@ -285,7 +276,6 @@ export default function App(){
       <button onClick={()=>setDemo(state=>({...state,paused:!state.paused}))}>{demo.paused?'Continuar':'Pausar'}</button>
       {demo.plan?.teaching&&<button disabled={demo.phase==='stored'||demo.phase==='rejected'} onClick={()=>setDemo(state=>({...advance(state),paused:true}))}>Próxima etapa</button>}
       <button disabled={demo.phase==='stored'} onClick={()=>stop('Ciclo cancelado, sem pontuação.')}>Cancelar ciclo</button>
-      <button className="emergency" onClick={()=>safety('emergency')}>Parada de emergência</button>
      </section>}
      {showDemo&&<section className="demo-pop" aria-label="Preparar demonstração">
       <label>Modo<select aria-label="Modo da demonstração" disabled={inactive||pending||identifying} value={teaching?'teaching':'linked'} onChange={e=>{
@@ -297,22 +287,17 @@ export default function App(){
        {materials.map(m=><option key={m} value={m}>{m==='Plástico'?'Garrafa PET':m==='Metal'?'Lata de metal':'Papel seco'}</option>)}
       </select></label>
       <label>Amostra<select disabled={inactive||identifying} aria-label="Amostra virtual" value={scenario} onChange={e=>setScenario(e.target.value as Scenario)}>
-       {Object.entries(scenarios).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+       <option value="standard">Material correto</option><option value="mismatch">Objeto diferente do selecionado</option>
       </select></label>
 
       {!headroom&&<small className="error" role="status">Compartimento de {bins[material].label} cheio.</small>}
-      <button className="primary" disabled={!canStart} onClick={startDemo}>{busy?'Preparando…':'Iniciar ciclo'}</button>
+      <button className="primary" disabled={!canStart} onClick={startDemo}>{busy?'Preparando…':'Demonstrar'}</button>
       <button className="quiet" aria-label="Fechar demonstração" onClick={()=>setShowDemo(false)}>×</button>
      </section>}
      <nav className="stage-toolbar" aria-label="Controles do visualizador">
-      <button onClick={()=>setAngle('geral')}>Visualizar</button>
-      <button aria-pressed={interior&&!exploded} onClick={()=>{setInterior(!interior||exploded);setExploded(false);}}>{interior&&!exploded?'Ver exterior':'Ver interior'}</button>
-      <button aria-pressed={exploded} disabled={inactive} onClick={()=>{setExploded(!exploded);setInterior(true);}}>{exploded?'Remontar':'Vista explodida'}</button>
-      <button className="primary" aria-expanded={showDemo} disabled={inactive} onClick={()=>{setShowDemo(!showDemo);setToolsOpen(false);}}>Demonstrar</button>
+      <button aria-pressed={interior} onClick={()=>{setInterior(!interior);}}>{interior?'Ver exterior':'Ver interior'}</button>
+      <button className="primary" aria-expanded={showDemo} disabled={inactive} onClick={()=>{setShowDemo(!showDemo);setToolsOpen(false);}}>{showDemo?'Fechar preparação':'Demonstrar'}</button>
       <button onClick={restore}>Restaurar</button>
-      <details ref={viewMenu}><summary>Vistas</summary><div className="view-menu">
-       {views.map(v=><button key={v.id} onClick={()=>setAngle(v.id)}>{v.label}</button>)}
-      </div></details>
       <button aria-expanded={toolsOpen} onClick={()=>{setToolsOpen(!toolsOpen);setShowDemo(false);}}>Recursos</button>
      </nav>
     </div>
@@ -349,18 +334,14 @@ export default function App(){
       </select></label>
       <button disabled={inactive} onClick={moveDrawer}>{drawer?'Recolocar recipiente':'Retirar recipiente'}</button>
       <button disabled={!drawer||!capacity[drawer].count} onClick={()=>{if(drawer)setCapacity(previous=>({...previous,[drawer]:emptyCompartment()}));}}>Esvaziar recipiente</button>
-      <label>Falha<select aria-label="Tipo de falha" value={faultChoice} onChange={e=>setFaultChoice(e.target.value as Fault)}>
-       {Object.entries(faults).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <button onClick={()=>fault?recover():safety(faultChoice)}>{fault?'Resolver falha':'Simular falha'}</button>
-      {demo.stopped&&!fault&&<button onClick={recover}>Restabelecer ciclo</button>}
+      {demo.stopped&&<button onClick={recover}>Restabelecer ciclo</button>}
      </div></details>
      <details><summary>Componentes</summary><div className="parts-list">
       {components.map(c=><button key={c.id} onClick={()=>{select(c.id);setToolsOpen(false);}}>{c.name}</button>)}
      </div></details>
      <label className="checkbox"><input type="checkbox" checked={showPath} onChange={e=>{
       setShowPath(e.target.checked);
-      if(e.target.checked){setInterior(true);setExploded(false);}
+      if(e.target.checked){setInterior(true);}
      }}/> Traçar percurso do material</label>
      <label className="checkbox"><input type="checkbox" checked={economy} onChange={e=>setEconomy(e.target.checked)}/> Modo gráfico leve</label>
     </aside>}
