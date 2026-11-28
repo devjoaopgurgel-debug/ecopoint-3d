@@ -45,6 +45,7 @@ export default function App(){
  const [platform,setPlatform]=useState<Platform|'checking'|'down'>('checking');
  const [pending,setPending]=useState(hasPending);
  const [expired,setExpired]=useState(false);
+ const [registered,setRegistered]=useState(false);
  const [demo,setDemo]=useState(initialDemo),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[saving,setSaving]=useState(false);
  const [toolsOpen,setToolsOpen]=useState(false),[showDemo,setShowDemo]=useState(false),[clean,setClean]=useState(false);
  const [presentation,setPresentation]=useState(false),[economy,setEconomy]=useState(()=>window.matchMedia('(max-width: 650px)').matches);
@@ -77,7 +78,10 @@ export default function App(){
  async function settle(finish=false){
   if(completing.current)return;
   completing.current=true;setSaving(true);
-  try{const message=await (finish?finishRecord():recoverRecord());if(message)setStatus(message);}
+  try{
+   const receipt=await (finish?finishRecord():recoverRecord());
+   if(receipt){setStatus(receipt.message);setRegistered(receipt.state==='completed');}
+  }
   catch(error){reportError(error);}
   finally{setPending(hasPending());completing.current=false;setSaving(false);}
  }
@@ -96,7 +100,7 @@ export default function App(){
   if(viewMenu.current)viewMenu.current.open=false;
  }
  function stop(message:string,hold=false){
-  sequence.current++;stopped.current=true;startGuard.current=false;setBusy(false);
+  sequence.current++;setRegistered(false);stopped.current=true;startGuard.current=false;setBusy(false);
   if(!completing.current&&hasPending())void settle();
   setDemo(current=>hold?freeze(current):initialDemo);
   setStatus(message);
@@ -138,7 +142,7 @@ export default function App(){
   if(demo.running||busy||saving||pending||identifying)return;
   const attempt=++identityAttempt.current;
   setScreen('identificacao');setIdentifying(true);
-  setTeaching(false);setExpired(false);setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
+  setTeaching(false);setExpired(false);setRegistered(false);setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
   try{
    const account=await identifyAccount(value);
    if(attempt!==identityAttempt.current)return;
@@ -158,7 +162,7 @@ export default function App(){
   const decision=evaluateSample(material,sample);
   const plan=makePlan(material,sample,decision,capacity[material].count,teaching);
   const current=++sequence.current;
-  startGuard.current=true;stopped.current=false;setBusy(true);setStatus('');
+  startGuard.current=true;setRegistered(false);stopped.current=false;setBusy(true);setStatus('');
   try{
    if(decision.accepted&&!teaching){
     if(!identity)return;
@@ -229,7 +233,7 @@ export default function App(){
  const canStart=!inactive&&!pending&&!identifying&&!block&&headroom&&(teaching||(linked&&Boolean(identity)));
  const mode=platform==='fair'?'Feira offline':platform==='online'?'Integrado online':'Integrado à plataforma';
  const connection=teaching?'Modo didático · sem registro':platform==='checking'?'Verificando conexão…':platform==='down'?'Integração indisponível':
-  saving?'Confirmando operação…':pending?'Registro a conferir':busy||demo.running?'Operação em andamento':expired?'Sessão expirada':
+  saving?'Confirmando operação…':pending?'Registro a conferir':expired?'Sessão expirada':registered?'Operação registrada':busy||demo.running?'Operação em andamento':
   identity?mode+' · conta identificada':mode+' · aguardando identificação';
 
  return <div className="app" onKeyDown={event=>{
@@ -274,14 +278,14 @@ export default function App(){
      </section>}
      {showDemo&&<section className="demo-pop" aria-label="Preparar demonstração">
       <label>Modo<select aria-label="Modo da demonstração" disabled={inactive||pending||identifying} value={teaching?'teaching':'linked'} onChange={e=>{
-       const local=e.target.value==='teaching';setTeaching(local);setStatus('');setExpired(false);
+       const local=e.target.value==='teaching';setTeaching(local);setRegistered(false);setStatus('');setExpired(false);
        if(local){setIdentity(null);setIdentityError('');}else void health();
       }}><option value="linked">{mode}</option><option value="teaching">Didático · sem registro</option></select></label>
       {!teaching&&!identity&&<button disabled={inactive||pending} onClick={identifyPanel}>Identificar conta ECOPOINT</button>}
-      <label>Material<select ref={materialSelect} aria-label="Material da demonstração" value={material} onChange={e=>setMaterial(e.target.value as Material)}>
+      <label>Material<select ref={materialSelect} disabled={inactive||identifying} aria-label="Material da demonstração" value={material} onChange={e=>setMaterial(e.target.value as Material)}>
        {materials.map(m=><option key={m} value={m}>{m==='Plástico'?'Garrafa PET':m==='Metal'?'Lata de metal':'Papel seco'}</option>)}
       </select></label>
-      <label>Amostra<select aria-label="Amostra virtual" value={scenario} onChange={e=>setScenario(e.target.value as Scenario)}>
+      <label>Amostra<select disabled={inactive||identifying} aria-label="Amostra virtual" value={scenario} onChange={e=>setScenario(e.target.value as Scenario)}>
        {Object.entries(scenarios).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
 
@@ -322,7 +326,7 @@ export default function App(){
      {identifying&&<p role="status">Identificando…</p>}
      {identityError&&<p className="error" role="alert">{identityError}</p>}
      {identity&&<div><p role="status">Usuário identificado: {identity.firstName}</p>
-      <button disabled={inactive} onClick={()=>{setIdentity(null);setExpired(false);setStatus('');setScreen('inicio');}}>Remover identificação</button></div>}
+      <button disabled={inactive} onClick={()=>{setIdentity(null);setExpired(false);setRegistered(false);setStatus('');setScreen('inicio');}}>Remover identificação</button></div>}
      {identity&&<button className="primary" onClick={()=>{setToolsOpen(false);setShowDemo(true);}}>Escolher material</button>}
      <details><summary>Capacidade simulada</summary><CapacityStatus capacity={capacity}/>
       <button onClick={()=>{setInterior(true);setAngle('coleta');setToolsOpen(false);}}>Ver compartimentos</button>

@@ -100,7 +100,7 @@ describe('contrato do gateway',()=>{
   vi.stubGlobal('fetch',api);
   await expect(startRecord('Plástico',account)).rejects.toThrow('Sem resposta');
   await expect(startRecord('Metal',account)).rejects.toThrow('ciclo anterior');
-  await expect(recoverRecord()).resolves.toContain('Cancelamento confirmado');
+  await expect(recoverRecord()).resolves.toMatchObject({state:'cancelled',message:expect.stringContaining('Cancelamento confirmado')});
   expect(api.mock.calls[0][1].body).toBe(api.mock.calls[1][1].body);
   expect(hasPending()).toBe(false);
  });
@@ -110,20 +110,20 @@ describe('contrato do gateway',()=>{
   await startRecord('Papel',account);
   await expect(finishRecord()).rejects.toThrow('Sem resposta');
   expect(hasPending()).toBe(true);
-  await expect(recoverRecord()).resolves.toBe('Simulação online registrada · +1 ponto simulado');
+  await expect(recoverRecord()).resolves.toEqual({state:'completed',message:'Simulação online registrada · +1 ponto simulado'});
   expect(api.mock.calls[1][1].body).toBe(api.mock.calls[2][1].body);
   expect(hasPending()).toBe(false);
  });
  it('cancela sem chamar a conclusão e exige confirmação de estado do servidor',async()=>{
   const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(receipt('cancelled'));
   vi.stubGlobal('fetch',api);await startRecord('Metal',account);
-  await expect(abandonRecord()).resolves.toContain('sem pontuação');
+  await expect(abandonRecord()).resolves.toMatchObject({state:'cancelled',message:expect.stringContaining('sem pontuação')});
   expect(()=>finishRecord()).toThrow();
   expect(api.mock.calls.map(call=>call[0])).toEqual(['/api/demo/fair-start','/api/demo/fair-cancel']);
  });
  it('consulta o resultado final quando a identificação expirou após o envio',async()=>{
   const api=vi.fn().mockResolvedValueOnce(receipt('started')).mockResolvedValueOnce(Response.json({error:'Identificação expirada.'},{status:403})).mockResolvedValueOnce(receipt('completed'));
   vi.stubGlobal('fetch',api);await startRecord('Plástico',account);
-  await expect(finishRecord()).resolves.toContain('+3 pontos simulados');
+  await expect(finishRecord()).resolves.toMatchObject({state:'completed',message:expect.stringContaining('+3 pontos simulados')});
  });
 });

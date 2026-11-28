@@ -52,18 +52,19 @@ export async function startRecord(material:Material,account:Identity|null){
   throw error;
  }finally{starting=null;}
 }
-function describe(receipt:Receipt){
- if(receipt.state==='cancelled')return 'Cancelamento confirmado pelo servidor · sem pontuação.';
+type Outcome={state:'cancelled'|'completed';message:string};
+function describe(receipt:Receipt):Outcome{
+ if(receipt.state==='cancelled')return {state:'cancelled',message:'Cancelamento confirmado pelo servidor · sem pontuação.'};
  if(receipt.state!=='completed'||receipt.realCredits!==0||!Number.isSafeInteger(receipt.points)||receipt.points<0)
   throw new DemoError('O servidor não confirmou o resultado do ciclo.',503);
  const points=receipt.points;
- return (receipt.scope==='online'?'Simulação online registrada':'Depósito de feira registrado')+' · +'+points+
-  (receipt.scope==='online'?(points===1?' ponto simulado':' pontos simulados'):(points===1?' ponto demonstrativo':' pontos demonstrativos'));
+ return {state:'completed',message:(receipt.scope==='online'?'Simulação online registrada':'Depósito de feira registrado')+' · +'+points+
+  (receipt.scope==='online'?(points===1?' ponto simulado':' pontos simulados'):(points===1?' ponto demonstrativo':' pontos demonstrativos'))};
 }
 async function reconcile(){
  if(starting)await starting.catch(()=>{});
  const item=read();
- if(!item)return '';
+ if(!item)return null;
  // A start response may have been lost. Reuse its original key, then cancel an interrupted animation.
  try{if(!item.id)await start(item);}
  catch(error){
@@ -83,7 +84,7 @@ async function reconcile(){
  const message=describe(receipt);
  sessionStorage.removeItem(key);return message;
 }
-let checking:Promise<string>|null=null;
+let checking:Promise<Outcome|null>|null=null;
 export function recoverRecord(){
  if(!checking)checking=reconcile().finally(()=>{checking=null;});
  return checking;
