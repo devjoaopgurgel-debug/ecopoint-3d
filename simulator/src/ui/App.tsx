@@ -260,7 +260,7 @@ export default function App(){
      {!teaching&&platform==='down'&&<button onClick={()=>void health()}>Verificar conexão</button>}
      {registered&&!teaching&&!pending&&!saving&&<>
       <a href="/api/demo/history" target="_blank" rel="noopener noreferrer">Ver registro no site</a>
-      {platform==='online'&&<small>No seu celular, abra Histórico → Simulações ECOPOINT.</small>}
+      {platform==='online'&&<small>Pontos na carteira demonstrativa. Consulte o saldo no painel do site.</small>}
      </>}
      {pending&&!saving&&<button onClick={()=>void settle()}>Conferir ciclo anterior</button>}
     </div>
