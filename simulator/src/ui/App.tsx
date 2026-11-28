@@ -126,7 +126,7 @@ export default function App(){
   setFault(null);setDemo(initialDemo);setScreen('inicio');setStatus('Simulação restabelecida. Inicie um novo ciclo.');
  }
  function restore(){
-  stop('');identityAttempt.current++;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
+  stop('');identityAttempt.current++;manualInFlight.current=false;setIdentifying(false);setIdentity(null);setCode('');setIdentityError('');
   setMaterial('Plástico');setScenario('standard');setTeaching(false);setExpired(false);
   setDoor(false);setDrawer(null);setFault(null);setInterior(false);setExploded(false);setWires(false);setShowPath(false);
   setSelected(null);setAngle('geral');setToolsOpen(false);setShowDemo(false);setScanning(false);
@@ -138,17 +138,24 @@ export default function App(){
   if(['esp32','celula','hx711','plataforma','alimentacao'].includes(id))setWires(true);
   if(!['carcaca','display','entrada','leds'].includes(id))setInterior(true);
  }
+ const manualInFlight=useRef(false);
  async function manual(value=code){
-  if(demo.running||busy||saving||pending||identifying)return;
+  if(demo.running||busy||saving||pending||manualInFlight.current)return;
   const attempt=++identityAttempt.current;
   setScreen('identificacao');setIdentifying(true);
   setTeaching(false);setExpired(false);setRegistered(false);setIdentity(null);setScanning(false);setToolsOpen(true);setIdentityError('');
+  if(!/^ECO-[A-F0-9]{32}$/i.test(value.trim())){
+   setIdentifying(false);
+   setIdentityError(value.trim()?'Confira o código completo em Meu QR no site.':'Cole o código pessoal que aparece em Meu QR no site.');
+   return;
+  }
+  manualInFlight.current=true;
   try{
    const account=await identifyAccount(value);
    if(attempt!==identityAttempt.current)return;
    setIdentity(account);setStatus('');setCode('');setScreen('selecao');if(platform==='down')void health();
   }catch(error){if(attempt===identityAttempt.current)setIdentityError(error instanceof Error?error.message:'Código não reconhecido.');}
-  finally{if(attempt===identityAttempt.current)setIdentifying(false);}
+  finally{if(attempt===identityAttempt.current){manualInFlight.current=false;setIdentifying(false);}}
  }
  async function startDemo(){
   if(demo.running||startGuard.current||identifying||completing.current)return;
@@ -260,6 +267,10 @@ export default function App(){
    {!clean&&<>
     <div className="connection" aria-live="polite"><span>{connection}</span>
      {!teaching&&platform==='down'&&<button onClick={()=>void health()}>Verificar conexão</button>}
+     {registered&&!teaching&&!pending&&!saving&&<>
+      <a href="/api/demo/history" target="_blank" rel="noopener noreferrer">Ver registro no site</a>
+      {platform==='online'&&<small>No seu celular, abra Histórico → Simulações ECOPOINT.</small>}
+     </>}
      {pending&&!saving&&<button onClick={()=>void settle()}>Conferir ciclo anterior</button>}
     </div>
     <div className="controls">
@@ -319,8 +330,8 @@ export default function App(){
     {toolsOpen&&<aside className="floating-panel resources" aria-label="Recursos do visualizador">
      <div className="panel-head"><h2>Recursos</h2><button className="quiet" aria-label="Fechar recursos" onClick={()=>setToolsOpen(false)}>×</button></div>
      <button disabled={inactive||identifying} onClick={()=>setScanning(true)}>Ler QR Code</button>
-     <label>Código pessoal ECOPOINT
-      <span className="manual"><input value={code} maxLength={48} autoComplete="off" onChange={e=>setCode(e.target.value)} placeholder="ECO-…" onKeyDown={e=>{if(e.key==='Enter')void manual();}}/>
+     <label>Código manual do site ECOPOINT
+      <span className="manual"><input value={code} maxLength={96} autoComplete="off" onChange={e=>setCode(e.target.value)} placeholder="ECO-…" onKeyDown={e=>{if(e.key==='Enter')void manual();}}/>
        <button disabled={inactive||identifying} onClick={()=>void manual()}>OK</button></span>
      </label>
      {identifying&&<p role="status">Identificando…</p>}

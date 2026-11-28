@@ -2,13 +2,18 @@ import {access,privateHeaders} from '../../../../lib/access';
 async function forward(req:Request,params:Promise<{action:string}>){
  const denied=access(req);if(denied)return denied;
  const {action}=await params;
- if(!(req.method==='GET'?['user','result','status']:['start','complete','fair-identify','fair-start','fair-complete','fair-cancel']).includes(action))return new Response(null,{status:404,headers:privateHeaders});
+ if(!(req.method==='GET'?['user','result','status','history']:['start','complete','fair-identify','fair-start','fair-complete','fair-cancel']).includes(action))return new Response(null,{status:404,headers:privateHeaders});
  if(!process.env.ECOPOINT_SITE_URL||!process.env.DEMO_API_TOKEN)return Response.json({error:'Integração indisponível.'},{status:503,headers:privateHeaders});
  try{
   const upstream=new URL(process.env.ECOPOINT_SITE_URL);
   const local=process.env.NODE_ENV!=='production'&&upstream.protocol==='http:'&&['127.0.0.1','localhost'].includes(upstream.hostname);
   if((upstream.protocol!=='https:'&&!local)||upstream.username||upstream.password||upstream.pathname!=='/'||upstream.search||upstream.hash)
    return Response.json({error:'Integração indisponível.'},{status:503,headers:privateHeaders});
+  if(action==='history'){
+   const history=new URL('/painel/historico',upstream);
+   if(!local)history.hash='simulacoes';
+   return new Response(null,{status:303,headers:{...privateHeaders,Location:history.href}});
+  }
   const target=new URL('/api/v1/demo/'+action,upstream);
   if(action==='result')target.searchParams.set('id',new URL(req.url).searchParams.get('id')??'');
   let body:string|undefined;
