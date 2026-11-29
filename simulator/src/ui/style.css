@@ -108,3 +108,14 @@ button.emergency:hover{background:#ffe1e0}
 @media(max-width:650px){.resources{top:2.8rem}.connection{font-size:.72rem}}
 
 .connection a{color:inherit;text-decoration:underline;text-underline-offset:.18em;font-weight:600}
+
+.tour-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem clamp(1rem,3vw,3rem);background:#fbfdfb;color:#12241d;border-top:1px solid #ccd9d2}
+.tour-copy{max-width:60ch}.tour-copy small{font-weight:650;color:#36644d}
+.tour-copy h2{font-size:clamp(1.1rem,2vw,1.45rem);line-height:1.15;margin:.23rem 0}
+.tour-copy p{font-size:.93rem;line-height:1.4;margin:0}
+.tour-bar nav{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.tour-bar button:focus-visible,.tour-entry:focus-visible{outline:3px solid #42a876;outline-offset:2px}
+.tour-entry{background:#d8eee1;color:#153e2a}.tour-material{position:absolute;left:1rem;top:1rem;padding:.35rem .7rem;border-radius:.35rem;background:#fbfdfb;color:#184732;font-weight:700}
+@media(max-width:850px){.tour-bar{display:grid;gap:.55rem;padding:.65rem 1rem}.tour-bar button{font-size:.8rem;min-height:35px}}
+@media(max-width:530px){.header-actions{flex-wrap:wrap;justify-content:flex-end}.topbar:has(.tour-entry){height:auto;min-height:46px;padding-block:.25rem}.tour-bar{padding:.55rem .7rem}.tour-bar nav{display:grid;grid-template-columns:repeat(2,1fr)}.tour-copy p{font-size:.85rem}}
+@media(max-height:460px){.tour-bar{display:flex;padding:.35rem .65rem}.tour-copy p{font-size:.78rem}.tour-bar nav{flex:0 0 45%;display:grid;grid-template-columns:1fr 1fr}}

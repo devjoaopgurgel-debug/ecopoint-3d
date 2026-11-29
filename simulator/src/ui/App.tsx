@@ -1,3 +1,4 @@
+import {tour,type TourPosition} from './tour';
 import type {DisplayNotice} from '../machine/screen-content';
 import {advance,begin,canRecord,freeze,initialDemo,makePlan,steps,tick} from '../simulation/engine';
 import {available,bins,emptyCapacity,emptyCompartment,evaluateSample,interlock,materials,occupancy,sampleFor,storeItem,
@@ -31,6 +32,34 @@ function CapacityStatus({capacity}:{capacity:Capacity}){
 }
 
 export default function App(){
+ const [guide,setGuide]=useState<TourPosition|null>(null);
+ const guideEntry=useRef<HTMLButtonElement>(null),guideExit=useRef<HTMLButtonElement>(null);
+ const guiding=guide!==null;
+ function moveGuide(delta:number){
+  setGuide(current=>{
+   if(!current)return null;
+   const step=current.step+delta;
+   if(step<0||step>=tour.length)return current;
+   return {step,take:current.take+1,started:performance.now()};
+  });
+ }
+ function leaveGuide(){
+  setGuide(null);
+  requestAnimationFrame(()=>guideEntry.current?.focus());
+ }
+ useEffect(()=>{
+  if(!guiding)return;
+  guideExit.current?.focus();
+  const key=(event:KeyboardEvent)=>{
+   if(event.ctrlKey||event.altKey||event.metaKey)return;
+   if(!['ArrowRight','ArrowLeft',' ','Escape'].includes(event.key))return;
+   event.preventDefault();if(event.repeat)return;
+   if(event.key==='Escape')leaveGuide();
+   else moveGuide(event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0);
+  };
+  window.addEventListener('keydown',key);
+  return ()=>window.removeEventListener('keydown',key);
+ },[guiding]);
  const [material,setMaterial]=useState<Material>('Plástico');
  const [scenario,setScenario]=useState<Scenario>('standard'),[teaching,setTeaching]=useState(false);
  const [view,setView]=useState<View>('geral'),[reset,setReset]=useState(0),[inspection,setInspection]=useState(0);
@@ -253,27 +282,28 @@ export default function App(){
   identity?mode+' · conta identificada':mode+' · aguardando identificação';
 
  return <div className="app" onKeyDown={event=>{
-  if(event.key==='Escape'){setShowDemo(false);setToolsOpen(false);}
+  if(!guide&&event.key==='Escape'){setShowDemo(false);setToolsOpen(false);}
  }}>
   <header className="topbar">
    <div className="brand"><picture className="brand-lockup">
     <source media="(max-width: 370px)" srcSet="/assets/ecopoint-favicon.png"/>
     <img src="/assets/ecopoint-dark.png" alt="ECOPOINT" width={640} height={134}/>
    </picture><span>Visualizador 3D</span></div>
-   <div className="header-actions">
+   {!guide&&<div className="header-actions">
+    <button ref={guideEntry} className="tour-entry" disabled={inactive||pending||identifying||scanning} onClick={()=>setGuide({step:0,take:0,started:performance.now()})}>Modo apresentação</button>
     <button className="quiet" aria-pressed={clean} disabled={demo.running&&!clean} onClick={()=>{setClean(!clean);setToolsOpen(false);setShowDemo(false);}}>{clean?'Mostrar controles':'Ocultar controles'}</button>
     <button className="quiet" onClick={fullscreen}>{presentation?'Sair da tela cheia':'Tela cheia'}</button>
-   </div>
+   </div>}
   </header>
   <main className="stage" aria-label="Modelo tridimensional interativo">
    <Suspense fallback={<div className="loading" role="status">Carregando modelo 3D…</div>}>
-    <Scene material={material} setMaterial={setMaterial} reset={reset} inspection={inspection}
+    <Scene guide={guide} material={material} setMaterial={setMaterial} reset={reset} inspection={inspection}
      onManual={identifyPanel} view={view} interior={interior} exploded={false}
      wires={wires} selected={selected} onSelect={select} screen={screen} setScreen={setScreen} user={user} balance={identity?.balance??null} notice={notice} saving={saving} pending={pending} teaching={teaching}
      onScan={()=>{identifyPanel();setScanning(true);}} onDemo={()=>{setClean(false);setShowDemo(true);}} demo={demo} reading={weighValue} doorOpen={door} drawer={drawer}
      capacity={capacity} blocked={block} economy={economy} showPath={showPath}/>
    </Suspense>
-   {!clean&&<>
+   {!guide&&!clean&&<>
     <div className="connection" aria-live="polite"><span>{connection}</span>
      {!teaching&&platform==='down'&&<button onClick={()=>void health()}>Verificar conexão</button>}
      {registered&&!teaching&&!pending&&!saving&&<>
@@ -365,6 +395,16 @@ export default function App(){
     </aside>}
    </>}
   </main>
+  {guide&&<section className="tour-bar" aria-label="Modo apresentação">
+   <div className="tour-copy" aria-live="polite" aria-atomic="true"><small>Etapa {guide.step+1} de {tour.length}</small>
+    <h2>{tour[guide.step].title}</h2><p>{tour[guide.step].description}</p></div>
+   <nav aria-label="Controles da apresentação">
+    <button disabled={guide.step===0} onClick={()=>moveGuide(-1)}>Anterior</button>
+    <button className="primary" disabled={guide.step===tour.length-1} onClick={()=>moveGuide(1)}>Próximo</button>
+    <button onClick={()=>moveGuide(0)}>Repetir etapa</button>
+    <button ref={guideExit} onClick={leaveGuide}>Sair da apresentação</button>
+   </nav>
+  </section>}
   {scanning&&<Suspense fallback={<div className="modal-backdrop"><div className="scanner" role="status">Carregando leitor de QR…</div></div>}>
    <Scanner onClose={()=>setScanning(false)} onFound={value=>void manual(value)}/>
   </Suspense>}
